@@ -12,6 +12,10 @@ REFERER = os.getenv("UPSTREAM_REFERER", "").strip()
 TOKEN = os.getenv("ACCESS_TOKEN", "").strip()
 ALLOWED = {x.strip().lower() for x in os.getenv("ALLOWED_HOSTS", "").split(",") if x.strip()}
 
+BASE = "https://shd-gcp-live.edgenextcdn.net/live/bitmovin-al-souriya-tv/e3150760fa5fd62776225433b8c3d406"
+VIDEO = BASE + "/manifest/video/1080p2400kbps/video.m3u8"
+AUDIO = BASE + "/manifest/audio1/192kbps/audio.m3u8"
+
 def authorized(request):
     if TOKEN and request.query_params.get("token") != TOKEN:
         raise HTTPException(401, "Unauthorized")
@@ -31,6 +35,25 @@ async def root():
 @app.get("/health")
 async def health():
     return {"ok": True}
+
+@app.get("/souriya-1080.m3u8")
+async def souriya_master(request: Request):
+    authorized(request)
+    if not permitted(VIDEO) or not permitted(AUDIO):
+        raise HTTPException(403, "Upstream host is not in ALLOWED_HOSTS")
+    token = request.query_params.get("token", "")
+    audio_uri = wrapped(AUDIO, token)
+    video_uri = wrapped(VIDEO, token)
+    master = "\n".join([
+        "#EXTM3U",
+        "#EXT-X-VERSION:5",
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="default-audio",NAME="Arabic",DEFAULT=YES,AUTOSELECT=YES,LANGUAGE="ar",URI="' + audio_uri + '"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=3240000,AVERAGE-BANDWIDTH=2980800,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=25.000,AUDIO="default-audio"',
+        video_uri,
+        ""
+    ])
+    return Response(master, media_type="application/vnd.apple.mpegurl",
+                    headers={"Cache-Control": "no-store"})
 
 @app.get("/playlist.m3u8")
 async def playlist(request: Request):
